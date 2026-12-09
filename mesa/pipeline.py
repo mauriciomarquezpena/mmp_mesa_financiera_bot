@@ -6,7 +6,7 @@ import os
 import re
 from datetime import datetime, timezone
 
-from . import config
+from . import config, yahoo
 from .agentes import agente_analista, agente_comunicador, agente_recolector
 
 PATRON_TICKER = re.compile(r"[A-Z0-9.\-]{1,12}")
@@ -34,7 +34,7 @@ def pipeline(ticker, avisar=print, guardar=True):
     ficha, herramientas = agente_recolector(ticker)
     if config.MODO_CLASE:
         avisar("📦 Entrega 1→2 · Iris → Euler (ficha):\n" + json.dumps(ficha, ensure_ascii=False, indent=1)[:1500]
-               + f"\n🔧 Herramientas MCP usadas: {', '.join(herramientas) or 'ninguna'}")
+               + f"\n🔧 Consultas usadas: {', '.join(herramientas) or 'ninguna'}")
 
     avisar("🧮 Euler · Analista calculando e interpretando…")
     analisis = agente_analista(ficha)
@@ -50,13 +50,30 @@ def pipeline(ticker, avisar=print, guardar=True):
         "modo": modo,
         "fecha_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "entrega_1_ficha": ficha,
-        "herramientas_mcp": herramientas,
+        "consultas": herramientas,
         "entrega_2_analisis": analisis,
         "entrega_3_nota": nota,
     }
     if guardar:
         resultado["archivo"] = guardar_evidencia(resultado)
+        resultado["archivo_pdf"] = guardar_pdf(resultado)
     return resultado
+
+
+def guardar_pdf(resultado):
+    """Crea el PDF junto a la evidencia. Devuelve su ruta, o None si falla (la nota se entrega igual)."""
+    historial = []
+    if resultado["entrega_1_ficha"]["fuente"] == yahoo.FUENTE:
+        try:
+            historial = yahoo.obtener_historial(resultado["ticker"])
+        except Exception as error:                 # sin historial, el PDF sale sin gráfica
+            print(f"⚠️ PDF sin gráfica: {type(error).__name__}")
+    try:
+        from .reporte_pdf import generar_pdf
+        return generar_pdf(resultado, resultado["archivo"].replace(".json", ".pdf"), historial)
+    except Exception as error:
+        print(f"⚠️ No pude crear el PDF: {type(error).__name__}: {error}")
+        return None
 
 
 def guardar_evidencia(resultado):

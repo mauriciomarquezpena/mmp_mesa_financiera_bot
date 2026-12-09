@@ -6,7 +6,7 @@ import pytest
 
 os.environ["MODO_SIMULACION"] = "1"
 
-from mesa import agentes, config, pipeline as pl          # noqa: E402
+from mesa import agentes, config, pipeline as pl, yahoo   # noqa: E402
 from mesa import comandos                                  # noqa: E402
 
 
@@ -60,41 +60,44 @@ def test_cadena_completa_output_es_input():
         assert json.load(f)["ticker"] == "MSFT"
 
 
-def test_mcp_caido_usa_respaldo_demo(monkeypatch):
+def test_yahoo_caido_usa_respaldo_demo(monkeypatch):
     monkeypatch.setattr(config, "MODO_SIMULACION", False)
 
-    def falla(*args, **kwargs):
+    def falla(ticker):
         raise ConnectionError("sin red")
-    monkeypatch.setattr(agentes, "llamar_claude", falla)
-    ficha, herramientas = agentes.agente_recolector("AAPL")
-    assert "DEMO" in ficha["fuente"] and herramientas == []
+    monkeypatch.setattr(yahoo, "obtener_ficha", falla)
+    ficha, consultas = agentes.agente_recolector("AAPL")
+    assert "DEMO" in ficha["fuente"] and consultas == []
 
 
 def test_agentes_reales_encadenan_con_claude_simulado(monkeypatch):
     """Imita las respuestas de Claude para revisar el camino 'real' sin gastar llaves."""
     monkeypatch.setattr(config, "MODO_SIMULACION", False)
 
-    def claude_falso(system, mensaje, usar_mcp=False, max_tokens=900):
-        if usar_mcp:
-            return ('{"nombre":"IBM","sector":"Tech","precio":"250.5","cambio_pct":"-0.8%",'
-                    '"pe_ratio":"40.1","beta":"0.7","max_52s":"300","min_52s":"200"}', ["GLOBAL_QUOTE"])
+    ficha = {"ticker": "IBM", "nombre": "IBM", "moneda": "USD", "precio": 250.5, "cambio_pct": -0.8, "pe_ratio": 40.1,
+             "beta": 0.7, "max_52s": 300, "min_52s": 200, "fuente": yahoo.FUENTE}
+    monkeypatch.setattr(yahoo, "obtener_ficha", lambda ticker: (ficha, ["yfinance.info"]))
+    monkeypatch.setattr(yahoo, "obtener_historial", lambda ticker: [("2026-01-01", 240.0), ("2026-01-02", 250.5)])
+
+    def claude_falso(system, mensaje, max_tokens=900):
         if "Analista" in system:
             datos = json.loads(mensaje)
             assert datos["indicadores"]["posicion_rango_52s_pct"] == 50.5   # recibió la entrega 1
-            return '{"lectura_precio":"a","lectura_riesgo":"b","lectura_valuacion":"c","pregunta_para_investigar":"d"}', []
+            return '{"lectura_precio":"a","lectura_riesgo":"b","lectura_valuacion":"c","pregunta_para_investigar":"d"}'
         assert '"lectura_precio": "a"' in mensaje                           # recibió la entrega 2
-        return "IBM: nota sin descargo", []
+        return "IBM: nota sin descargo"
 
     monkeypatch.setattr(agentes, "llamar_claude", claude_falso)
     r = pl.pipeline("IBM", avisar=lambda t: None)
-    assert r["herramientas_mcp"] == ["GLOBAL_QUOTE"]
-    assert r["entrega_1_ficha"]["fuente"] == "Alpha Vantage vía MCP"
+    assert r["consultas"] == ["yfinance.info"]
+    assert r["entrega_1_ficha"]["fuente"] == "Yahoo Finance"
     assert r["entrega_3_nota"].endswith(agentes.DESCARGO)                   # el descargo se garantiza
 
 
 def test_bot_ignora_chats_ajenos_y_responde_ayuda(monkeypatch):
     enviados = []
-    monkeypatch.setattr(comandos, "enviar", lambda chat, texto: enviados.append((chat, texto)))
+    monkeypatch.setattr(comandos, "enviar", lambda chat, texto, teclado=None: enviados.append((chat, texto)))
+    monkeypatch.setattr(comandos, "enviar_documento", lambda *a: None)
     monkeypatch.setattr(config, "TELEGRAM_CHAT_ID", "111")
     assert comandos.atender({"chat": {"id": 999}, "text": "/analiza AAPL"}) is None
     assert enviados[-1][1] == "Este bot es privado."
@@ -117,7 +120,9 @@ def test_revision_de_github_actions_atiende_y_confirma(monkeypatch):
     monkeypatch.setattr(rt, "preparar_polling", lambda: None)
     monkeypatch.setattr(rt, "obtener_mensajes", lambda: pendientes)
     monkeypatch.setattr(rt, "confirmar_leidos", confirmados.append)
-    monkeypatch.setattr(comandos, "enviar", lambda chat, texto: enviados.append(texto))
+    monkeypatch.setattr(comandos, "enviar", lambda chat, texto, teclado=None: enviados.append(texto))
+    monkeypatch.setattr(comandos, "enviar_documento", lambda *a: None)
+    monkeypatch.setattr(rt, "registrar_menu", lambda c: True)
     rt.main()
     assert confirmados == [10, 11, 12]                      # NVDA queda para la siguiente revisión
     assert sum(agentes.DESCARGO in t for t in enviados) == 2  # AAPL y MSFT recibieron su nota
@@ -139,3 +144,38 @@ def test_los_agentes_se_presentan_con_su_nombre():
     for nombre in ("Batuta", "Iris", "Euler", "Vera"):
         assert nombre in texto
     assert r["entrega_3_nota"].startswith(agentes.FIRMA_VERA)
+
+
+@pytest.fixture
+def telegram_falso(monkeypatch):
+    mensajes, documentos = [], []
+    monkeypatch.setattr(config, "TELEGRAM_CHAT_ID", "111")
+    monkeypatch.setattr(comandos, "enviar", lambda chat, texto, teclado=None: mensajes.append((texto, teclado)))
+    monkeypatch.setattr(comandos, "enviar_documento", lambda chat, ruta, texto: documentos.append(ruta))
+    return mensajes, documentos
+
+
+def test_menu_y_comando_sin_ticker_muestran_botones(telegram_falso):
+    mensajes, _ = telegram_falso
+    for texto, boton in (("/menu", "/pdf AAPL"), ("/start", "/analiza AAPL"), ("/precio", "/precio AAPL")):
+        comandos.atender({"chat": {"id": 111}, "text": texto})
+        assert any(boton in fila for fila in mensajes[-1][1])
+
+
+def test_precio_no_usa_la_cadena(telegram_falso):
+    mensajes, documentos = telegram_falso
+    assert comandos.atender({"chat": {"id": 111}, "text": "/precio@mi_bot aapl"}) is None
+    assert "150.00 USD" in mensajes[-1][0] and "DEMO" in mensajes[-1][0] and not documentos
+
+
+def test_pdf_se_genera_y_se_envia(telegram_falso):
+    mensajes, documentos = telegram_falso
+    comandos.atender({"chat": {"id": 111}, "text": "/pdf AAPL"})
+    assert len(mensajes) == 1                               # solo el aviso; el resto va en el PDF
+    with open(documentos[0], "rb") as archivo:
+        assert archivo.read(5) == b"%PDF-"
+
+
+@pytest.mark.parametrize("ticker, simbolo", [("BRK.B", "BRK-B"), ("WALMEX.MX", "WALMEX.MX"), ("AAPL", "AAPL")])
+def test_simbolo_yahoo(ticker, simbolo):
+    assert yahoo.simbolo_yahoo(ticker) == simbolo

@@ -8,14 +8,15 @@ import time
 import requests
 
 from mesa import config
-from mesa.comandos import atender
-from mesa.telegram_io import obtener_mensajes, preparar_polling, verificar_bot
+from mesa.comandos import COMANDOS, atender
+from mesa.telegram_io import obtener_mensajes, preparar_polling, registrar_menu, verificar_bot
 
 
 def main():
     print("Configuración:", config.resumen())
-    print(f"✅ Bot @{verificar_bot()} escuchando. Escríbele /analiza AAPL. Ctrl + C para detener.")
+    print(f"✅ Bot @{verificar_bot()} escuchando. Escríbele /menu. Ctrl + C para detener.")
     preparar_polling()
+    registrar_menu(COMANDOS)
     offset = None
     while True:
         try:

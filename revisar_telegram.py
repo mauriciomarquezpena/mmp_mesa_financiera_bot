@@ -1,13 +1,13 @@
 """Revisión única de mensajes pendientes. Lo ejecuta GitHub Actions cada 10 minutos.
 
-No necesita tu computadora encendida: lee los /analiza que escribiste en Telegram,
-corre la cadena de agentes para cada uno, responde y termina.
+No necesita tu computadora encendida: lee los comandos que escribiste en Telegram,
+atiende cada uno, responde y termina.
 """
 import sys
 
 from mesa import config
-from mesa.comandos import atender
-from mesa.telegram_io import confirmar_leidos, obtener_mensajes, preparar_polling, verificar_bot
+from mesa.comandos import COMANDOS, atender
+from mesa.telegram_io import confirmar_leidos, obtener_mensajes, preparar_polling, registrar_menu, verificar_bot
 
 
 def main():
@@ -22,6 +22,7 @@ def main():
         sys.exit(f"❌ {error}")
 
     preparar_polling()
+    registrar_menu(COMANDOS)
     pendientes = obtener_mensajes()
     if not pendientes:
         print("📭 No hay mensajes nuevos. Fin.")

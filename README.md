@@ -7,7 +7,7 @@ Tú das la orden desde **Telegram**, **Batuta** (el orquestador) dirige y tres e
 
 | Agente | Personalidad | Qué hace |
 |---|---|---|
-| **Iris** · La Recolectora | Curiosa y meticulosa; jamás inventa un dato | Consulta datos reales de Alpha Vantage por MCP |
+| **Iris** · La Recolectora | Curiosa y meticulosa; jamás inventa un dato | Consulta datos reales de Yahoo Finance |
 | **Euler** · El Analista | Riguroso con los números | Python calcula; Claude interpreta |
 | **Vera** · La Comunicadora | Clara, breve y honesta | Redacta la nota final para Telegram |
 
@@ -17,10 +17,25 @@ Tú en Telegram: /analiza AAPL
         ▼
  Batuta · Orquestador (mesa/pipeline.py)
         │
-        ├─► Iris  · Recolectora ── consulta Alpha Vantage por MCP ──► ficha JSON
+        ├─► Iris  · Recolectora ── consulta Yahoo Finance ─────────► ficha JSON
         ├─► Euler · Analista ───── Python calcula, Claude interpreta ─► análisis JSON
-        └─► Vera  · Comunicadora ─ redacta la nota ───────────────────► mensaje en Telegram
+        └─► Vera  · Comunicadora ─ redacta la nota ───────────────────► mensaje y PDF en Telegram
 ```
+
+## Comandos de Telegram
+
+| Comando | Qué hace |
+|---|---|
+| `/analiza AAPL` | Cadena completa: nota de Vera y reporte PDF |
+| `/precio AAPL` | Precio rápido, sin usar Claude |
+| `/pdf AAPL` | Solo el reporte PDF, en paleta de colores fríos |
+| `/menu` | Muestra los botones |
+| `/ayuda` | Explica cómo usar el bot |
+
+El botón **Menú** de Telegram se actualiza solo la próxima vez que corre el bot o GitHub Actions.
+Para cambiar los tickers de los botones usa la variable `TICKERS_MENU`, por ejemplo `TSLA,AMZN,BIMBOA.MX`.
+
+> El notebook de Colab (Ruta A) y las guías de `docs/` todavía describen la versión original con Alpha Vantage.
 
 ## Paso cero: crea tu propia copia
 
@@ -44,7 +59,7 @@ Las instrucciones paso a paso están en [`docs/`](docs/): Guía del estudiante y
 ## Empezar en 1 minuto, sin llaves
 ```bash
 pip install -r requirements.txt pytest
-pytest -q                               # 20 passed
+pytest -q                               # todas deben pasar
 python analizar.py AAPL --simulacion    # la cadena completa con datos ficticios
 ```
 
@@ -63,7 +78,8 @@ cp .env.example .env                                   # abre .env y pega tus ll
 | `TELEGRAM_BOT_TOKEN` | @BotFather en Telegram |
 | `TELEGRAM_CHAT_ID` | `python obtener_chat_id.py` |
 | `ANTHROPIC_API_KEY` | Claude Console (la entrega la docente) |
-| `ALPHAVANTAGE_API_KEY` | https://www.alphavantage.co/support/#api-key (gratis, 25 consultas al día) |
+
+Los datos vienen de Yahoo Finance (librería `yfinance`), que no necesita llave.
 
 Dónde guardarlas, según la ruta: **Colab** → panel 🔑 · **Actions** → Settings → Secrets and variables → Actions ·
 **Codespaces** → tu perfil → Settings → Codespaces → Codespaces secrets · **Tu computadora** → archivo `.env`.
